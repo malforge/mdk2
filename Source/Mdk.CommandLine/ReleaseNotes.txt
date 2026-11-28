@@ -1,4 +1,7 @@
-﻿v.2.3.2
+﻿v.2.3.3
+    - Mods: lines that start with a text string now keep their indentation in the packed mod, and @"..." strings without macros are no longer rewritten. This completes the fix from 2.3.2, which covered scripts only. (#198)
+
+v.2.3.2
     - Scripts packed without minification no longer keep an extra level of indentation on every line. This happened when a line in the script started with a text string, such as a list of item names written one or more per line. (#198)
 
 v.2.3.1

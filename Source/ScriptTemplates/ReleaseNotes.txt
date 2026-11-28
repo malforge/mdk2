@@ -1,3 +1,6 @@
+v.2.2.74
+ - Updated the package versions in the template.
+
 v.2.2.73
  - Updated the package versions in the template.
 
