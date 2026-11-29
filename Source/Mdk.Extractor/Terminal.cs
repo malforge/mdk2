@@ -202,6 +202,9 @@ partial class Program
                 "-modwhitelist",
                 "-pbwhitelist",
                 "-pbprologue",
+                "-modprologue",
+                "-modreplacements",
+                "-modreferences",
                 "-terminal",
                 "-sepath",
                 "-instance",
@@ -245,6 +248,9 @@ partial class Program
             switches.TryGetValue("-modwhitelist", out var modWhitelist);
             switches.TryGetValue("-pbwhitelist", out var pbWhitelist);
             switches.TryGetValue("-pbprologue", out var pbPrologue);
+            switches.TryGetValue("-modprologue", out var modPrologue);
+            switches.TryGetValue("-modreplacements", out var modReplacements);
+            switches.TryGetValue("-modreferences", out var modReferences);
             switches.TryGetValue("-terminal", out var terminal);
             switches.TryGetValue("-sepath", out var sepath);
             switches.TryGetValue("-instance", out var instance);
@@ -252,7 +258,7 @@ partial class Program
 
             // Named arguments on purpose: every parameter here is optional, so a positional call silently shifts its
             // arguments along whenever a new one is added rather than failing to compile.
-            Main(modWhitelist: modWhitelist, pbWhitelist: pbWhitelist, pbPrologue: pbPrologue, terminal: terminal, sePath: sepath, instance: instance, timeout: timeout);
+            Main(modWhitelist: modWhitelist, pbWhitelist: pbWhitelist, pbPrologue: pbPrologue, modPrologue: modPrologue, modReplacements: modReplacements, modReferences: modReferences, terminal: terminal, sePath: sepath, instance: instance, timeout: timeout);
             return 0;
             //
             // if (string.Equals(verb, "help", StringComparison.OrdinalIgnoreCase))
@@ -281,7 +287,8 @@ partial class Program
     public static void Help(string verb = null)
     {
         Console.WriteLine(@"Usage:");
-        Console.WriteLine(@"mdkx [-modwhitelist file] [-pbwhitelist file] [-pbprologue file] [-terminal file]");
+        Console.WriteLine(@"mdkx [-modwhitelist file] [-pbwhitelist file] [-pbprologue file] [-modprologue file]");
+        Console.WriteLine(@"     [-modreplacements file] [-modreferences file] [-terminal file]");
         Console.WriteLine(@"     [-sepath dedicatedserver64] [-instance folder] [-timeout seconds]");
         Console.WriteLine();
         Console.WriteLine(@"Runs a headless Space Engineers dedicated server and writes out the data MDK ships");

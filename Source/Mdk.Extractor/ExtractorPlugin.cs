@@ -9,6 +9,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Xml.Linq;
 using Digi.BuildInfo.Features.LiveData;
@@ -44,6 +45,9 @@ public class ExtractorPlugin : IPlugin
     string _modWhitelist;
     string _pbWhitelist;
     string _pbPrologue;
+    string _modPrologue;
+    string _modReplacements;
+    string _modReferences;
     string _terminal;
     bool _started;
 
@@ -54,9 +58,24 @@ public class ExtractorPlugin : IPlugin
         _modWhitelist = ReadPath(Extractor.ModWhitelistVariable);
         _pbWhitelist = ReadPath(Extractor.PbWhitelistVariable);
         _pbPrologue = ReadPath(Extractor.PbPrologueVariable);
+        _modPrologue = ReadPath(Extractor.ModPrologueVariable);
+        _modReplacements = ReadPath(Extractor.ModReplacementsVariable);
+        _modReferences = ReadPath(Extractor.ModReferencesVariable);
         _terminal = ReadPath(Extractor.TerminalVariable);
 
         MyLog.Default.WriteLineAndConsole("MDK2 Extractor: Plugin loaded");
+    }
+
+    static void RunStep(string what, Action step)
+    {
+        try
+        {
+            step();
+        }
+        catch (Exception e)
+        {
+            MyLog.Default.WriteLineAndConsole($"MDK2 Extractor: ERROR: extracting {what} failed: {e}");
+        }
     }
 
     static string ReadPath(string variable)
@@ -91,8 +110,11 @@ public class ExtractorPlugin : IPlugin
             await GameThread.SwitchToGameThread();
             MySandboxGame.Config.ExperimentalMode = true;
 
-            WriteWhitelists(_modWhitelist, _pbWhitelist);
-            WritePrologue(_pbPrologue);
+            // Each step writes its own files, so one that fails leaves the others to run.
+            RunStep("the whitelists", () => WriteWhitelists(_modWhitelist, _pbWhitelist));
+            RunStep("the pb prologue", () => WritePrologue(_pbPrologue));
+            RunStep("the mod source edits", () => WriteModSourceEdits(_modPrologue, _modReplacements));
+            RunStep("the mod references", () => WriteModReferences(_modReferences));
             await GrabTerminalAsync();
         }
         catch (Exception e)
@@ -147,7 +169,7 @@ public class ExtractorPlugin : IPlugin
     ///     fields turned out to be two separate mechanisms, plain namespace imports and type aliases, and there is no
     ///     guarantee a future version will not add a third. The generated source is where they all end up, so reading it
     ///     keeps this correct without anyone having to notice the change.
-    ///     If the game stops producing something recognisable, this complains loudly and leaves the existing file alone
+    ///     If the game stops producing something recognisable, this complains loudly and writes nothing
     ///     rather than writing a short list that would make the analyzer flag correct code.
     /// </remarks>
     void WritePrologue(string pbPrologue)
@@ -205,6 +227,146 @@ public class ExtractorPlugin : IPlugin
 
         MyLog.Default.WriteLineAndConsole($"MDK2 Extractor: Writing pb prologue {prologue.Count} directives {pbPrologue}");
         File.WriteAllText(pbPrologue, string.Join(Environment.NewLine, prologue));
+    }
+
+    /// <summary>
+    ///     Dumps the using directives the game puts in front of every mod script file, and the text it replaces in it.
+    /// </summary>
+    /// <remarks>
+    ///     The directives are taken from what <c>MyScriptManager.UpdateCompatibility</c> returns for a probe file, and the
+    ///     replacements from the dictionary it applies. The probe holds the original text of every replacement, so the
+    ///     method's output also shows whether the game edits the file in any way the two files cannot describe. If it
+    ///     does, this complains loudly and writes neither file, which Extractor.VerifyOutput then reports.
+    /// </remarks>
+    void WriteModSourceEdits(string modPrologue, string modReplacements)
+    {
+        if (string.IsNullOrEmpty(modPrologue) && string.IsNullOrEmpty(modReplacements))
+            return;
+
+        MyLog.Default.WriteLineAndConsole("MDK2 Extractor: Retrieving the edits the game makes to mod script files");
+
+        const BindingFlags anyStatic = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic;
+        var scriptManager = typeof(MySession).Assembly.GetType("Sandbox.Game.World.MyScriptManager");
+        var update = scriptManager?.GetMethod("UpdateCompatibility", anyStatic, null, new[] { typeof(string) }, null);
+        var changes = scriptManager?.GetField("m_compatibilityChanges", anyStatic)?.GetValue(null) as IEnumerable<KeyValuePair<string, string>>;
+        if (update == null || changes == null)
+        {
+            MyLog.Default.WriteLineAndConsole("MDK2 Extractor: ERROR: MyScriptManager no longer has UpdateCompatibility and m_compatibilityChanges. The mod source edits were NOT written.");
+            return;
+        }
+
+        var replacements = changes.ToList();
+        if (replacements.Any(r => r.Key.Length == 0 || r.Key.IndexOfAny(LineBreaksAndTab) >= 0 || (r.Value ?? "").IndexOfAny(LineBreaksAndTab) >= 0))
+        {
+            MyLog.Default.WriteLineAndConsole("MDK2 Extractor: ERROR: a replacement is empty or holds a tab or line break. The mod source edits were NOT written.");
+            return;
+        }
+
+        // The analyzer looks for each original text in the file as written, which misses text a later replacement
+        // finds in what an earlier one put there.
+        if (replacements.Where((r, index) => replacements.Skip(index + 1).Any(later => (r.Value ?? "").Contains(later.Key))).Any())
+        {
+            MyLog.Default.WriteLineAndConsole("MDK2 Extractor: ERROR: a replacement produces text a later replacement replaces again. The mod source edits were NOT written.");
+            return;
+        }
+
+        const string marker = "MDK2_EXTRACTOR_PROBE";
+        var probe = marker + "\r\n" + string.Join("\r\n", replacements.Select(r => r.Key));
+        var probePath = Path.Combine(Path.GetTempPath(), "mdk2-extractor-probe-" + Guid.NewGuid().ToString("N") + ".cs");
+        string edited;
+        try
+        {
+            File.WriteAllText(probePath, probe);
+            edited = update.Invoke(null, new object[] { probePath }) as string;
+        }
+        catch (Exception e)
+        {
+            MyLog.Default.WriteLineAndConsole($"MDK2 Extractor: ERROR: UpdateCompatibility threw {(e.InnerException ?? e).GetType().Name}. The mod source edits were NOT written.");
+            return;
+        }
+        finally
+        {
+            try
+            {
+                File.Delete(probePath);
+            }
+            catch (Exception e)
+            {
+                MyLog.Default.WriteLineAndConsole($"MDK2 Extractor: could not delete the probe file {probePath}: {e.GetType().Name}");
+            }
+        }
+
+        var markerIndex = edited?.IndexOf(marker, StringComparison.Ordinal) ?? -1;
+        var expected = replacements.Aggregate(probe, (text, r) => text.Replace(r.Key, r.Value ?? ""));
+        if (markerIndex < 0 || edited.Substring(markerIndex) != expected)
+        {
+            MyLog.Default.WriteLineAndConsole("MDK2 Extractor: ERROR: UpdateCompatibility edits the file in a way its replacements do not explain. The mod source edits were NOT written.");
+            return;
+        }
+
+        // The analyzer expects exactly a run of namespace imports followed by #line 1.
+        var lines = edited.Substring(0, markerIndex).Split(new[] { "\r\n" }, StringSplitOptions.None);
+        var directives = lines.Take(lines.Length - 2).ToList();
+        if (lines.Length < 2 || lines[lines.Length - 2] != "#line 1" || lines[lines.Length - 1] != ""
+            || directives.Any(line => !Regex.IsMatch(line, @"^using [A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*;$")))
+        {
+            MyLog.Default.WriteLineAndConsole("MDK2 Extractor: ERROR: UpdateCompatibility puts something other than namespace imports and #line 1 in front of the file. The mod source edits were NOT written.");
+            return;
+        }
+
+        if (!string.IsNullOrEmpty(modPrologue))
+        {
+            MyLog.Default.WriteLineAndConsole($"MDK2 Extractor: Writing mod prologue {directives.Count} directives {modPrologue}");
+            File.WriteAllText(modPrologue, string.Join(Environment.NewLine, directives));
+        }
+
+        if (!string.IsNullOrEmpty(modReplacements))
+        {
+            MyLog.Default.WriteLineAndConsole($"MDK2 Extractor: Writing mod replacements {replacements.Count} {modReplacements}");
+            File.WriteAllText(modReplacements, string.Join(Environment.NewLine, replacements.Select(r => string.IsNullOrEmpty(r.Value) ? r.Key : r.Key + "\t" + r.Value)));
+        }
+    }
+
+    static readonly char[] LineBreaksAndTab = { '\r', '\n', '\t' };
+
+    static string AssemblyNameOf(string location)
+    {
+        // The analyzer matches assemblies by their own name, which a file name need not equal.
+        try
+        {
+            return AssemblyName.GetAssemblyName(location).Name;
+        }
+        catch (Exception)
+        {
+            return Path.GetFileNameWithoutExtension(location);
+        }
+    }
+
+    /// <summary>
+    ///     Dumps the names of the assemblies the game compiles scripts against.
+    /// </summary>
+    /// <remarks>
+    ///     Read from the locations <c>MyScriptCompiler</c> was given through <c>AddReferencedAssemblies</c>. If there are
+    ///     none, this complains loudly and writes nothing, which Extractor.VerifyOutput then reports.
+    /// </remarks>
+    void WriteModReferences(string modReferences)
+    {
+        if (string.IsNullOrEmpty(modReferences))
+            return;
+
+        MyLog.Default.WriteLineAndConsole("MDK2 Extractor: Retrieving the assemblies scripts are compiled against");
+
+        var locations = typeof(MyScriptCompiler).GetField("m_assemblyLocations", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
+            ?.GetValue(MyScriptCompiler.Static) as IEnumerable<string>;
+        var names = locations?.Select(AssemblyNameOf).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n => n, StringComparer.Ordinal).ToList();
+        if (names == null || names.Count == 0)
+        {
+            MyLog.Default.WriteLineAndConsole("MDK2 Extractor: ERROR: MyScriptCompiler lists no referenced assemblies. The mod references were NOT written.");
+            return;
+        }
+
+        MyLog.Default.WriteLineAndConsole($"MDK2 Extractor: Writing mod references {names.Count} {modReferences}");
+        File.WriteAllText(modReferences, string.Join(Environment.NewLine, names));
     }
 
     async Task GrabTerminalAsync()

@@ -6,6 +6,9 @@
     <Project Path="Mdk.ModAnalyzers\Mdk.ModAnalyzers.csproj">
       <Platform Project="x64" />
     </Project>
+    <Project Path="Mdk.ModAnalyzers.Tests\Mdk.ModAnalyzers.Tests.csproj">
+      <Platform Project="x64" />
+    </Project>
     <Project Path="Mdk.PbAnalyzers\Mdk.PbAnalyzers.csproj">
       <Platform Project="x64" />
     </Project>

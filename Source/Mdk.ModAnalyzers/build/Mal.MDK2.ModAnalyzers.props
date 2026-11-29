@@ -9,6 +9,13 @@
     </ItemGroup>
     <ItemGroup>
         <CompilerVisibleProperty Include="ProjectDir"/>
-        <CompilerVisibleProperty Include="Mdk-IgnorePaths"/>
+        <CompilerVisibleProperty Include="Mdk-IgnorePaths" />
+        <CompilerVisibleItemMetadata Include="Compile" MetadataName="MdkProjectFile" />
     </ItemGroup>
+    <ItemDefinitionGroup>
+        <!-- Marks the project's own source files, which the analyzers tell apart from source generator output by it. -->
+        <Compile>
+            <MdkProjectFile>true</MdkProjectFile>
+        </Compile>
+    </ItemDefinitionGroup>
 </Project>

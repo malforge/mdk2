@@ -170,6 +170,9 @@ jobs:
               -modwhitelist "$env:OUTPUT_DIR\modwhitelist.dat" `
               -pbwhitelist  "$env:OUTPUT_DIR\pbwhitelist.dat" `
               -pbprologue   "$env:OUTPUT_DIR\pbprologue.dat" `
+              -modprologue  "$env:OUTPUT_DIR\modprologue.dat" `
+              -modreplacements "$env:OUTPUT_DIR\modreplacements.dat" `
+              -modreferences "$env:OUTPUT_DIR\modreferences.dat" `
               -terminal     "$env:OUTPUT_DIR\terminal.dat" `
               -instance     "${{ runner.temp }}\se-instance" `
               -timeout      600
@@ -181,12 +184,15 @@ jobs:
         id: compare
         shell: pwsh
         run: |
-          # Only the three analyzer inputs are committed here; terminal.dat belongs to the documentation site and
+          # Only the analyzer inputs are committed here; terminal.dat belongs to the documentation site and
           # is only ever published, never compared.
           $pairs = @(
             @('pbwhitelist.dat',  'Source\Mdk.PbAnalyzers\pbwhitelist.dat'),
             @('modwhitelist.dat', 'Source\Mdk.ModAnalyzers\modwhitelist.dat'),
-            @('pbprologue.dat',   'Source\Mdk.PbAnalyzers\pbprologue.dat')
+            @('pbprologue.dat',   'Source\Mdk.PbAnalyzers\pbprologue.dat'),
+            @('modprologue.dat',  'Source\Mdk.ModAnalyzers\modprologue.dat'),
+            @('modreplacements.dat', 'Source\Mdk.ModAnalyzers\modreplacements.dat'),
+            @('modreferences.dat', 'Source\Mdk.ModAnalyzers\modreferences.dat')
           )
 
           $changed = $false
@@ -226,9 +232,9 @@ jobs:
           body: |
             Data extracted from the Space Engineers dedicated server, build `${{ steps.download.outputs.buildId }}`.
 
-            `pbwhitelist.dat`, `modwhitelist.dat` and `pbprologue.dat` are the analyzer inputs, also committed in
-            this repository. `terminal.dat` lists every terminal block's actions and properties and is consumed by
-            the documentation site.
+            `pbwhitelist.dat`, `modwhitelist.dat`, `pbprologue.dat`, `modprologue.dat`, `modreplacements.dat` and
+            `modreferences.dat` are the analyzer inputs, also committed in this repository. `terminal.dat` lists
+            every terminal block's actions and properties and is consumed by the documentation site.
 
             Updated automatically. Do not edit by hand.
           files: ${{ env.OUTPUT_DIR }}/*.dat
@@ -240,7 +246,7 @@ jobs:
         if: inputs.failIfAnalyzerDataChanged && steps.compare.outputs.changed == 'true'
         shell: pwsh
         run: |
-          throw "The game has changed since the committed analyzer data was generated (dedicated server build ${{ steps.download.outputs.buildId }}). Download the game-data artefact from this run, commit the three analyzer files, and release again."
+          throw "The game has changed since the committed analyzer data was generated (dedicated server build ${{ steps.download.outputs.buildId }}). Download the game-data artefact from this run, commit the analyzer files, and release again."
 
       - name: Upload the dedicated server log
         # The server's own log is the only thing that explains a failed run.
