@@ -39,6 +39,23 @@ Add multiple patterns with `|`:
 
 Including the $(Mdk-IgnorePaths) will _add_ to the ignore list rather than replace it.
 
+### Code that builds but fails in the game
+
+Before compiling a mod, the game edits every script file: it adds its own `using` lines at the top and
+replaces some old names throughout the text. Code that builds fine in your project can fail or change
+in the game because of this, so the analyzer checks for it.
+
+- **MDK07** (error): a name becomes ambiguous in the game. This usually happens in a file with
+  `using VRage.Game.ModAPI.Ingame;` that uses a name like `IMyCubeBlock`, which the game's added
+  `using VRage.Game.ModAPI;` also provides. Write the full name, add a using alias, or move your
+  `using` lines inside the `namespace` block, where they take priority.
+- **MDK08** (warning): the file contains text the game replaces, even inside strings and comments.
+- **MDK09** (warning): an extension method call where one of the game's added namespaces offers a
+  competing method that fits. In the game the call may be ambiguous, or call the other method. Move
+  your `using` lines inside the `namespace` block, or call the method you mean through its class.
+- **MDK10** (error): the file has an `extern alias`. The game compiles mods without reference
+  aliases, so it cannot resolve the alias and will not compile the mod.
+
 ---
 
 _Disclaimer:_

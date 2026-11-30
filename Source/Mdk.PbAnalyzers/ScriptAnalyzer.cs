@@ -66,6 +66,8 @@ namespace Mdk2.PbAnalyzers
         string _projectDir;
         Matcher _mdkIgnorePaths;
         ConcurrentDictionary<SyntaxTree, bool> _ignorableTrees;
+        AnalyzerConfigOptionsProvider _optionsProvider;
+        bool _marksProjectFiles;
 
         public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics { get; }
             = ImmutableArray.Create(
@@ -111,10 +113,19 @@ namespace Mdk2.PbAnalyzers
             _whitelist.Load(lines);
         }
 
-        void RegisterActions(CompilationStartAnalysisContext context)
+        static void RegisterActions(CompilationStartAnalysisContext context)
         {
-            // Fresh per compilation, alongside the other per-compilation state on this analyzer.
+            // The host shares one analyzer instance between compilations it may analyze at the same time, so each
+            // compilation gets an instance of its own to hold its settings.
+            new ScriptAnalyzer().RegisterCompilationActions(context);
+        }
+
+        void RegisterCompilationActions(CompilationStartAnalysisContext context)
+        {
             _ignorableTrees = new ConcurrentDictionary<SyntaxTree, bool>();
+            _optionsProvider = context.Options.AnalyzerConfigOptionsProvider;
+            // A build without the props marks no file, and then every file is matched by its path alone.
+            _marksProjectFiles = context.Compilation.SyntaxTrees.Any(IsProjectFile);
             context.Options.AnalyzerConfigOptionsProvider.GlobalOptions.TryGetValue("build_property.projectdir", out _projectDir);
             _projectDir = _projectDir ?? ".";
             
@@ -122,11 +133,9 @@ namespace Mdk2.PbAnalyzers
             LoadSettingsFromIni(context.Options.AdditionalFiles, context.CancellationToken, 
                 out var ignorePathsFromIni, out var namespacesFromIni);
             
-            // Fall back to MSBuild property for ignores if no ini files found
+            // The packer reads only the ini patterns, so the Mdk-IgnorePaths property counts only when there are none.
             if (string.IsNullOrEmpty(ignorePathsFromIni))
-            {
                 context.Options.AnalyzerConfigOptionsProvider.GlobalOptions.TryGetValue("build_property.mdk-ignorepaths", out ignorePathsFromIni);
-            }
 
             if (!string.IsNullOrEmpty(ignorePathsFromIni))
             {
@@ -221,7 +230,8 @@ namespace Mdk2.PbAnalyzers
                 // Simple ini parsing - look for ignores= and namespaces= lines under [mdk] section
                 var lines = content.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
                 bool inMdkSection = false;
-                
+                string ignoresValue = null;
+
                 foreach (var line in lines)
                 {
                     var trimmed = line.Trim();
@@ -234,19 +244,20 @@ namespace Mdk2.PbAnalyzers
                     if (!inMdkSection)
                         continue;
                     
-                    if (trimmed.StartsWith("ignores=", StringComparison.OrdinalIgnoreCase))
+                    var equals = trimmed.IndexOf('=');
+                    var key = equals > 0 ? trimmed.Substring(0, equals).Trim() : "";
+                    // An ignores key given twice keeps its last value, as in Mdk.CommandLine's Ini, which packs the script.
+                    if (key.Equals("ignores", StringComparison.OrdinalIgnoreCase))
+                        ignoresValue = trimmed.Substring(equals + 1);
+                    else if (key.Equals("namespaces", StringComparison.OrdinalIgnoreCase))
                     {
-                        var ignoresValue = trimmed.Substring("ignores=".Length);
-                        var patterns = ignoresValue.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
-                        ignoresList.AddRange(patterns.Select(p => p.Trim()));
-                    }
-                    else if (trimmed.StartsWith("namespaces=", StringComparison.OrdinalIgnoreCase))
-                    {
-                        var namespacesValue = trimmed.Substring("namespaces=".Length);
-                        var namespaces = namespacesValue.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
+                        var namespaces = trimmed.Substring(equals + 1).Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries);
                         namespacesList.AddRange(namespaces.Select(ns => ns.Trim()));
                     }
                 }
+
+                if (ignoresValue != null)
+                    ignoresList.AddRange(ignoresValue.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).Select(p => p.Trim()));
             }
             
             ProcessIniFile(localIni);
@@ -584,6 +595,9 @@ namespace Mdk2.PbAnalyzers
             return ignorable;
         }
 
+        // The metadata is set on every Compile item by build/Mal.MDK2.PbAnalyzers.props. Source generator output has no Compile item.
+        bool IsProjectFile(SyntaxTree syntaxTree) => _optionsProvider.GetOptions(syntaxTree).TryGetValue("build_metadata.compile.mdkprojectfile", out _);
+
         bool IsIgnorableTreeUncached(SyntaxTree syntaxTree)
         {
             if (!_whitelist.IsEnabled || _whitelist.IsEmpty())
@@ -604,6 +618,11 @@ namespace Mdk2.PbAnalyzers
                 return true;
 
             if (_mdkIgnorePaths == null)
+                return false;
+
+            // The packer puts source generator output into the script whatever the patterns say (Mdk.CommandLine,
+            // ScriptPacker), and a build places that output under obj.
+            if (_marksProjectFiles && !IsProjectFile(syntaxTree))
                 return false;
             
             // Get relative path from project directory for matching

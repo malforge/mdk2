@@ -355,9 +355,11 @@ jobs:
 
   game-data:
     # Nothing gets published against stale game data. This extracts from the current dedicated server, publishes
-    # all four files to the game-data release, and fails the release if the committed analyzer whitelists no
-    # longer match the game. Costs about seven minutes and an 8 GB download per release, which is the price of
-    # never shipping an analyzer that disagrees with the game about what is legal.
+    # all the .dat files to the game-data release, and fails the release if the committed analyzer whitelists no
+    # longer match the game, or if the mod analyzer disagrees with the game's own compiler about the test mods in
+    # Source/Mdk.ModAnalyzers.Tests/GameCheckCases. Either holds back every package, not only the analyzers. Costs
+    # about seven minutes and an 8 GB download per release, which is the price of never shipping an analyzer that
+    # disagrees with the game about what is legal.
     if: (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/prerelease')) || (github.event_name == 'workflow_dispatch' && github.event.inputs.deployRelease == 'y')
     permissions:
       contents: write

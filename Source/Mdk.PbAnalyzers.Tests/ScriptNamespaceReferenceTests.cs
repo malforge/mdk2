@@ -322,7 +322,71 @@ public class ScriptNamespaceReferenceTests
     }
 
     [Test]
-    public void IgnoredFile_IsNotReported()
+    public void IgnoresGivenTwice_KeepsTheLastLine()
+    {
+        // The packer's ini reader keeps the last value of a key, so Generated is packed and checked.
+        var result = PbAnalyzerRunner.Run(
+            [new SourceFile("Generated/Stuff.cs", """
+                                                  namespace IngameScript
+                                                  {
+                                                      public class Helper
+                                                      {
+                                                          public IngameScript.Helper Self;
+                                                      }
+                                                  }
+                                                  """)],
+            "[mdk]\nignores=Generated/**/*.cs\nignores=Tools/**/*.cs\n");
+
+        Assert.That(result.OfRule("MDK06"), Is.Not.Empty, $"only the last ignores line counts:\n{result.Describe()}");
+    }
+
+    [Test]
+    public void SettingsOfAnEarlierCompilation_AreNotUsed()
+    {
+        // The IDE runs one analyzer instance over every project it analyzes.
+        var analyzer = new ScriptAnalyzer();
+        var source = """
+                     namespace IngameScript
+                     {
+                         public class Helper
+                         {
+                             public IngameScript.Helper Self;
+                         }
+                     }
+                     """;
+        PbAnalyzerRunner.Run([new SourceFile("Generated/Stuff.cs", source)], "[mdk]\nignores=Generated/**/*.cs\n", analyzer);
+
+        var result = PbAnalyzerRunner.Run([new SourceFile("Generated/Stuff.cs", source)], null, analyzer);
+
+        Assert.That(result.OfRule("MDK06"), Is.Not.Empty, $"the second project has no ignore patterns:\n{result.Describe()}");
+    }
+
+    [Test]
+    public void GeneratedFileUnderAnIgnoredFolder_IsReported()
+    {
+        // The packer puts source generator output into the script, and a build places it under obj.
+        var result = PbAnalyzerRunner.Run(
+            [
+                new SourceFile("Program.cs", "namespace IngameScript { partial class Program { } }"),
+                new SourceFile("obj/Debug/net48/Gen/Gen.HelperGenerator/Helper.g.cs", """
+                                                                                      namespace IngameScript
+                                                                                      {
+                                                                                          public class Helper
+                                                                                          {
+                                                                                              public IngameScript.Helper Self;
+                                                                                          }
+                                                                                      }
+                                                                                      """, IsGenerated: true)
+            ],
+            "[mdk]\nignores=obj/**/*\n");
+
+        Assert.That(result.OfRule("MDK06"), Is.Not.Empty, result.Describe());
+    }
+
+    [TestCase("ignores=Generated/**/*.cs")]
+    [TestCase("ignores = Generated/**/*.cs")]
+    [TestCase("Ignores =Generated/**/*.cs")]
+    public void IgnoredFile_IsNotReported(string ignoresLine)
     {
         var result = PbAnalyzerRunner.Run(
             [new SourceFile("Generated/Stuff.cs", """
@@ -334,10 +398,7 @@ public class ScriptNamespaceReferenceTests
                                                       }
                                                   }
                                                   """)],
-            """
-            [mdk]
-            ignores=Generated/**/*.cs
-            """);
+            "[mdk]\n" + ignoresLine + "\n");
 
         Assert.That(result.OfRule("MDK06"), Is.Empty, $"ignored paths must stay ignored:\n{result.Describe()}");
     }

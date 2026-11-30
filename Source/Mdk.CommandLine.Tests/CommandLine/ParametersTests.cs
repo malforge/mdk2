@@ -30,6 +30,29 @@ public class ParametersTests
     }
 
     [Test]
+    public void Ignores_WithSpacesAfterCommas_AreTrimmed()
+    {
+        Ini.TryParse("[mdk]\r\nignores=obj/**/*, Tools/**/*,\r\ndonotclean=a.txt , b.txt\r\n", out var ini);
+        var parameters = new Parameters();
+
+        parameters.Load(ini);
+
+        Assert.That(parameters.PackVerb.Ignores, Is.EqualTo(new[] { "obj/**/*", "Tools/**/*" }));
+        Assert.That(parameters.PackVerb.DoNotClean, Is.EqualTo(new[] { "a.txt", "b.txt" }));
+    }
+
+    [Test]
+    public void Ignores_WrittenInAnotherCase_AreRead()
+    {
+        Ini.TryParse("[MDK]\r\nIgnores=Tools/**/*\r\n", out var ini);
+        var parameters = new Parameters();
+
+        parameters.Load(ini);
+
+        Assert.That(parameters.PackVerb.Ignores, Is.EqualTo(new[] { "Tools/**/*" }));
+    }
+
+    [Test]
     public void Interactive_CommandLineOverridesINI()
     {
         // Arrange

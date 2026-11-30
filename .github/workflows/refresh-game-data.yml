@@ -28,6 +28,8 @@ jobs:
       steamBranch: ${{ inputs.steamBranch }}
       publishRelease: true
       failIfAnalyzerDataChanged: false
+      # The release run fails on a disagreement; here it only warns, so the new data can still be proposed.
+      gameCheckWarnsOnly: true
 
   update:
     needs: extract
@@ -64,12 +66,15 @@ jobs:
           $files = @(
             @{ Source = 'extracted/pbwhitelist.dat';  Target = 'Source/Mdk.PbAnalyzers/pbwhitelist.dat';   Package = 'Source/Mdk.PbAnalyzers' },
             @{ Source = 'extracted/pbprologue.dat';   Target = 'Source/Mdk.PbAnalyzers/pbprologue.dat';    Package = 'Source/Mdk.PbAnalyzers' },
-            @{ Source = 'extracted/modwhitelist.dat'; Target = 'Source/Mdk.ModAnalyzers/modwhitelist.dat'; Package = 'Source/Mdk.ModAnalyzers' }
+            @{ Source = 'extracted/modwhitelist.dat'; Target = 'Source/Mdk.ModAnalyzers/modwhitelist.dat'; Package = 'Source/Mdk.ModAnalyzers' },
+            @{ Source = 'extracted/modprologue.dat';  Target = 'Source/Mdk.ModAnalyzers/modprologue.dat';  Package = 'Source/Mdk.ModAnalyzers' },
+            @{ Source = 'extracted/modreplacements.dat'; Target = 'Source/Mdk.ModAnalyzers/modreplacements.dat'; Package = 'Source/Mdk.ModAnalyzers' },
+            @{ Source = 'extracted/modreferences.dat';  Target = 'Source/Mdk.ModAnalyzers/modreferences.dat';  Package = 'Source/Mdk.ModAnalyzers' }
           )
 
           $notes = @{
             'Source/Mdk.PbAnalyzers'  = 'Updated for the current Space Engineers release, so scripts are checked against the types and imports the game actually provides.'
-            'Source/Mdk.ModAnalyzers' = 'Updated for the current Space Engineers release, so mods are checked against the types the game actually provides.'
+            'Source/Mdk.ModAnalyzers' = 'Updated for the current Space Engineers release, so mods are checked against the types the game actually provides and the edits it makes to mod files.'
           }
 
           $changedPackages = @{}
@@ -128,6 +133,7 @@ jobs:
           CHANGED_FILES: ${{ steps.update.outputs.changedFiles }}
           BUMP_LIST: ${{ steps.update.outputs.bumpList }}
           REPOSITORY: ${{ github.repository }}
+          GAME_CHECK_FAILED: ${{ needs.extract.outputs.gameCheckFailed }}
         run: |
           git config user.name  'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
@@ -138,7 +144,19 @@ jobs:
           git commit -m "chore(analyzers): update game data for Space Engineers build $env:BUILD_ID"
           git push --force origin $env:BRANCH
 
+          # The release run fails on a failed game check, so merging this as it stands would hold back every package.
+          $gameCheck = if ($env:GAME_CHECK_FAILED -eq 'true') {
+            @(
+              "> [!WARNING]"
+              "> The game check failed: the mod analyzer disagrees with the game about the test mods in"
+              "> ``Source/Mdk.ModAnalyzers.Tests/GameCheckCases``, or the check could not run. The release fails until"
+              "> that is fixed. The extract job of this run says why."
+              ""
+            )
+          } else { @() }
+
           $body = @(
+            $gameCheck
             "Extracted from Space Engineers dedicated server build ``$env:BUILD_ID``."
             ""
             "**Data that changed**"
@@ -147,7 +165,7 @@ jobs:
             "**Versions bumped**"
             $env:BUMP_LIST
             ""
-            "All four extracted files, ``terminal.dat`` included, are attached to the"
+            "All the extracted files, ``terminal.dat`` included, are attached to the"
             "[game-data release](https://github.com/$env:REPOSITORY/releases/tag/game-data)."
             ""
             "Opened automatically by the Refresh Game Data workflow. Pull requests opened by a workflow do not"
@@ -184,6 +202,17 @@ jobs:
             $env:BUMP_LIST
           ) -join "`n" | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
 
+  dry-run-game-check:
+    # A dry run opens no pull request to carry the warning, so a failed game check fails it, since the next release would.
+    needs: extract
+    if: inputs.dryRun && needs.extract.outputs.analyzerDataChanged == 'true' && needs.extract.outputs.gameCheckFailed == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Report the failed game check
+        shell: pwsh
+        run: |
+          throw "The game check failed (dedicated server build ${{ needs.extract.outputs.buildId }}), so the next release will fail. The extract job says why."
+
   unchanged:
     needs: extract
     if: needs.extract.outputs.analyzerDataChanged != 'true'
@@ -192,4 +221,8 @@ jobs:
       - name: Nothing to do
         shell: pwsh
         run: |
+          # With no pull request to carry the warning, a failed game check fails this run, since the next release would.
+          if ('${{ needs.extract.outputs.gameCheckFailed }}' -eq 'true') {
+            throw "The analyzer data still matches the game, but the game check failed (dedicated server build ${{ needs.extract.outputs.buildId }}), so the next release will fail. The extract job says why."
+          }
           "::notice::The analyzer data still matches the game (dedicated server build ${{ needs.extract.outputs.buildId }}). No release needed."

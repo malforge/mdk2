@@ -39,9 +39,25 @@
     </ItemGroup>
 
     <ItemGroup>
+        <InternalsVisibleTo Include="Mdk.ModAnalyzers.Tests" />
+    </ItemGroup>
+
+    <ItemGroup>
         <None Remove="modwhitelist.dat"/>
         <EmbeddedResource Include="modwhitelist.dat">
             <LogicalName>modwhitelist.dat</LogicalName>
+        </EmbeddedResource>
+        <None Remove="modprologue.dat"/>
+        <EmbeddedResource Include="modprologue.dat">
+            <LogicalName>modprologue.dat</LogicalName>
+        </EmbeddedResource>
+        <None Remove="modreplacements.dat"/>
+        <EmbeddedResource Include="modreplacements.dat">
+            <LogicalName>modreplacements.dat</LogicalName>
+        </EmbeddedResource>
+        <None Remove="modreferences.dat"/>
+        <EmbeddedResource Include="modreferences.dat">
+            <LogicalName>modreferences.dat</LogicalName>
         </EmbeddedResource>
     </ItemGroup>
 

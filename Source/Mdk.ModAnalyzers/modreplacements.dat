@@ -1,0 +1,22 @@
+using VRage.Common.Voxels;
+VRage.Common.Voxels.
+Sandbox.ModAPI.IMyEntity	VRage.ModAPI.IMyEntity
+Sandbox.Common.ObjectBuilders.MyObjectBuilder_EntityBase	VRage.ObjectBuilders.MyObjectBuilder_EntityBase
+Sandbox.Common.MyEntityUpdateEnum	VRage.ModAPI.MyEntityUpdateEnum
+using Sandbox.Common.ObjectBuilders.Serializer;
+Sandbox.Common.ObjectBuilders.Serializer.
+Sandbox.Common.MyMath	VRageMath.MyMath
+Sandbox.Common.ObjectBuilders.VRageData.SerializableVector3I	VRage.SerializableVector3I
+VRage.Components	VRage.Game.Components
+using Sandbox.Common.ObjectBuilders.VRageData;
+Sandbox.Common.ObjectBuilders.MyOnlineModeEnum	VRage.Game.MyOnlineModeEnum
+Sandbox.Common.ObjectBuilders.Definitions.MyDamageType	VRage.Game.MyDamageType
+Sandbox.Common.ObjectBuilders.VRageData.SerializableBlockOrientation	VRage.Game.SerializableBlockOrientation
+Sandbox.Common.MySessionComponentDescriptor	VRage.Game.Components.MySessionComponentDescriptor
+Sandbox.Common.MyUpdateOrder	VRage.Game.Components.MyUpdateOrder
+Sandbox.Common.MySessionComponentBase	VRage.Game.Components.MySessionComponentBase
+Sandbox.Common.MyFontEnum	VRage.Game.MyFontEnum
+Sandbox.Common.MyRelationsBetweenPlayerAndBlock	VRage.Game.MyRelationsBetweenPlayerAndBlock
+Sandbox.Common.Components	VRage.Game.Components
+using Sandbox.Common.Input;
+using Sandbox.Common.ModAPI;
