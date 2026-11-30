@@ -47,11 +47,11 @@ namespace Mdk2.ModAnalyzers
                 "Game Compatibility", DiagnosticSeverity.Warning, true);
 
         /// <summary>
-        ///     An extern alias, which must come before the using directives the game adds to every mod file.
+        ///     An extern alias, which the game cannot resolve because it compiles mods without reference aliases.
         /// </summary>
         internal static readonly DiagnosticDescriptor ExternAliasInGameRule
             = new DiagnosticDescriptor("MDK10", "Extern Alias Fails In Game",
-                "The game adds using directives to the start of every mod file, so this extern alias no longer comes first and the game will not compile the mod",
+                "The game compiles mods without reference aliases, so it cannot resolve this extern alias and will not compile the mod",
                 "Game Compatibility", DiagnosticSeverity.Error, true);
 
         readonly ImmutableHashSet<string> _gameAssemblies;
@@ -116,7 +116,8 @@ namespace Mdk2.ModAnalyzers
         static void ReportExternAliases(SyntaxTreeAnalysisContext context)
         {
             var root = (CompilationUnitSyntax)context.Tree.GetRoot(context.CancellationToken);
-            foreach (var alias in root.Externs)
+            // Extern aliases sit only in the compilation unit or a namespace, so member bodies are never walked.
+            foreach (var alias in root.DescendantNodes(node => node is CompilationUnitSyntax || node is BaseNamespaceDeclarationSyntax).OfType<ExternAliasDirectiveSyntax>())
                 context.ReportDiagnostic(Diagnostic.Create(ExternAliasInGameRule, alias.GetLocation()));
         }
 

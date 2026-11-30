@@ -367,6 +367,22 @@ public class GameSourceEditTests
     }
 
     [Test]
+    public void ExternAliasInsideTheNamespace_IsReported()
+    {
+        // The alias has no reference behind it here, so only the analyzer's report is checked.
+        var result = ModAnalyzerRunner.Run("""
+                                           namespace Mod
+                                           {
+                                               extern alias Shared;
+
+                                               class Dashboard { }
+                                           }
+                                           """);
+
+        Assert.That(result.OfRule("MDK10").Select(d => d.Location.GetLineSpan().StartLinePosition.Line + 1), Is.EqualTo(new[] { 3 }), result.Describe());
+    }
+
+    [Test]
     public void FileWithoutDirectives_HasNoMdk10()
     {
         var result = ModAnalyzerRunner.Run("""

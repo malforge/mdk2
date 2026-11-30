@@ -53,8 +53,8 @@ in the game because of this, so the analyzer checks for it.
 - **MDK09** (warning): an extension method call where one of the game's added namespaces offers a
   competing method that fits. In the game the call may be ambiguous, or call the other method. Move
   your `using` lines inside the `namespace` block, or call the method you mean through its class.
-- **MDK10** (error): the file has an `extern alias`. It must come first in a file, and in the game
-  the added `using` lines come before it, so the game will not compile the mod.
+- **MDK10** (error): the file has an `extern alias`. The game compiles mods without reference
+  aliases, so it cannot resolve the alias and will not compile the mod.
 
 ---
 

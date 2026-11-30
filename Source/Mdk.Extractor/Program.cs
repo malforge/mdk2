@@ -9,7 +9,7 @@ public partial class Program
     [Verb, Default]
     public static void Main([Switch] string modWhitelist = null, [Switch] string pbWhitelist = null, [Switch] string pbPrologue = null,
         [Switch] string modPrologue = null, [Switch] string modReplacements = null, [Switch] string modReferences = null, [Switch] string terminal = null,
-        [Switch] string sePath = null, [Switch] string instance = null, [Switch] string timeout = null)
+        [Switch] string modCompileCases = null, [Switch] string modCompile = null, [Switch] string sePath = null, [Switch] string instance = null, [Switch] string timeout = null)
     {
         modWhitelist ??= "modwhitelist.dat";
         pbWhitelist ??= "pbwhitelist.dat";
@@ -26,6 +26,19 @@ public partial class Program
         modReplacements = Path.GetFullPath(modReplacements);
         modReferences = Path.GetFullPath(modReferences);
         terminal = Path.GetFullPath(terminal);
+
+        // The compile check runs only when asked for, and needs both its mods and a file to write to.
+        if (string.IsNullOrEmpty(modCompileCases) != string.IsNullOrEmpty(modCompile))
+            throw new TerminalException("-modcompilecases and -modcompile go together: give both or neither");
+        if (!string.IsNullOrEmpty(modCompileCases))
+        {
+            modCompileCases = Path.GetFullPath(modCompileCases);
+            if (!Directory.Exists(modCompileCases))
+                throw new TerminalException($"Cannot find the folder of mods to compile: \"{modCompileCases}\"");
+            modCompile = Path.GetFullPath(modCompile);
+            if (!Directory.Exists(Path.GetDirectoryName(modCompile)))
+                throw new TerminalException($"Cannot find the folder to write the mod compile check to: \"{Path.GetDirectoryName(modCompile)}\"");
+        }
 
         var se = new SpaceEngineers();
         sePath ??= se.GetDedicatedServerPath();
@@ -48,7 +61,7 @@ public partial class Program
             timeoutSpan = TimeSpan.FromSeconds(seconds);
         }
 
-        var program = new Extractor(modWhitelist, pbWhitelist, pbPrologue, modPrologue, modReplacements, modReferences, terminal, sePath, instance, timeoutSpan);
+        var program = new Extractor(modWhitelist, pbWhitelist, pbPrologue, modPrologue, modReplacements, modReferences, terminal, modCompileCases, modCompile, sePath, instance, timeoutSpan);
         program.Run();
 
         Console.WriteLine(@"Extraction complete:");
@@ -59,5 +72,7 @@ public partial class Program
         Console.WriteLine($@"  {modReplacements}");
         Console.WriteLine($@"  {modReferences}");
         Console.WriteLine($@"  {terminal}");
+        if (!string.IsNullOrEmpty(modCompile))
+            Console.WriteLine(File.Exists(modCompile) ? $@"  {modCompile}" : $@"  {modCompile} (not written)");
     }
 }

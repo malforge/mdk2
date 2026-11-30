@@ -7,7 +7,7 @@ using Microsoft.CodeAnalysis.Text;
 namespace Mdk2.ModAnalyzers.Tests.Harness;
 
 /// <summary>
-///     Runs <see cref="GameSourceEditAnalyzer" /> over in-memory mod sources compiled against <see cref="StandInNamespaces" />.
+///     Runs <see cref="GameSourceEditAnalyzer" /> over in-memory mod sources, compiled against <see cref="StandInNamespaces" /> or given references.
 /// </summary>
 static class ModAnalyzerRunner
 {
@@ -35,6 +35,25 @@ static class ModAnalyzerRunner
     /// <param name="marksProjectFiles">True to give the project's own files the metadata the package props set, as a build does.</param>
     public static AnalysisResult Run(IReadOnlyList<SourceFile> sources, string? mdkIni = null, string? projectDirProperty = null, string? ignorePathsProperty = null, bool marksProjectFiles = true)
     {
+        var (analyzer, compiler) = Analyze(sources, StandInNamespaces.References, new GameSourceEditAnalyzer(ImmutableHashSet.Create(StandInNamespaces.GameAssemblyName)),
+            mdkIni, projectDirProperty, ignorePathsProperty, marksProjectFiles);
+        return new AnalysisResult(analyzer, compiler, CompileAsGame(sources));
+    }
+
+    /// <summary>
+    ///     Compiles <paramref name="sources" /> as one mod against <paramref name="references" /> and runs the analyzer as
+    ///     it ships, with the game data it was built with.
+    /// </summary>
+    /// <returns>The analyzer's diagnostics and the compiler's; the game's errors are left empty.</returns>
+    public static AnalysisResult RunAsShipped(IReadOnlyList<SourceFile> sources, ImmutableArray<MetadataReference> references)
+    {
+        var (analyzer, compiler) = Analyze(sources, references, new GameSourceEditAnalyzer(), null, null, null, true);
+        return new AnalysisResult(analyzer, compiler, ImmutableArray<Diagnostic>.Empty);
+    }
+
+    static (ImmutableArray<Diagnostic> Analyzer, ImmutableArray<Diagnostic> Compiler) Analyze(IReadOnlyList<SourceFile> sources, ImmutableArray<MetadataReference> references,
+        DiagnosticAnalyzer gameSourceEditAnalyzer, string? mdkIni, string? projectDirProperty, string? ignorePathsProperty, bool marksProjectFiles)
+    {
         // Mod projects target C# 6, the language version the game compiles mods with.
         var trees = sources
             .Select(s => CSharpSyntaxTree.ParseText(
@@ -49,18 +68,18 @@ static class ModAnalyzerRunner
         var compilation = CSharpCompilation.Create(
             "Mod",
             trees,
-            StandInNamespaces.References,
+            references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 
         var options = new AnalyzerOptions(additionalFiles, new TestAnalyzerConfigOptionsProvider(projectDirProperty ?? ProjectDir, ignorePathsProperty, ProjectFiles(sources, trees, marksProjectFiles)));
-        var analyzerDiagnostics = compilation.WithAnalyzers([new GameSourceEditAnalyzer(ImmutableHashSet.Create(StandInNamespaces.GameAssemblyName))], options)
+        var analyzerDiagnostics = compilation.WithAnalyzers([gameSourceEditAnalyzer], options)
             .GetAnalyzerDiagnosticsAsync().GetAwaiter().GetResult();
 
         var crash = analyzerDiagnostics.FirstOrDefault(d => d.Id == "AD0001");
         if (crash != null)
             throw new InvalidOperationException($"The analyzer threw an exception: {crash.GetMessage()}");
 
-        return new AnalysisResult(analyzerDiagnostics, compilation.GetDiagnostics(), CompileAsGame(sources));
+        return (analyzerDiagnostics, compilation.GetDiagnostics());
     }
 
     /// <summary>

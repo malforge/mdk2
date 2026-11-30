@@ -1,5 +1,5 @@
 v.2.2.0
-    - New checks for code that builds but fails in the game. Before compiling a mod, the game adds its own using lines to every file and replaces some old names. MDK now reports names that become ambiguous because of this (MDK07), text the game will replace (MDK08), and extension method calls that may resolve differently (MDK09). An extern alias, which the game rejects once its using lines come first, is now an error (MDK10).
+    - New checks for code that builds but fails in the game. Before compiling a mod, the game adds its own using lines to every file and replaces some old names. MDK now reports names that become ambiguous because of this (MDK07), text the game will replace (MDK08), and extension method calls that may resolve differently (MDK09). An extern alias, which the game cannot resolve, is now an error (MDK10).
     - Fixed: ignore patterns did not match paths with spaces in them.
     - Fixed: an ignores line in mdk.ini written with spaces around the = was not read.
     - Fixed: when mdk.ini has more than one ignores line, the last one now counts, as it does when the mod is packed.

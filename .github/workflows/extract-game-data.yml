@@ -4,7 +4,7 @@ name: Extract Game Data
 #
 # The dedicated server is a separate free Steam application (298740) which installs anonymously, so nothing here
 # requires an account, a licence, or a copy of the game. No game content is published: the only things that leave
-# the runner are the small data files MDK already ships.
+# the runner are the small data files MDK already ships, and the game's compiler messages about MDK's own test mods.
 #
 # Called by the release workflow so that nothing is ever published against stale game data, and dispatchable by
 # hand when you just want to look.
@@ -17,6 +17,11 @@ on:
         default: 'public'
       publishRelease:
         description: 'Publish the extracted files to the game-data release'
+        type: boolean
+        required: false
+        default: false
+      gameCheckWarnsOnly:
+        description: 'Warn instead of failing when the mod analyzer disagrees with the game about the test mods'
         type: boolean
         required: false
         default: false
@@ -37,6 +42,11 @@ on:
         type: boolean
         required: false
         default: false
+      gameCheckWarnsOnly:
+        description: 'Warn instead of failing when the mod analyzer disagrees with the game about the test mods'
+        type: boolean
+        required: false
+        default: false
     outputs:
       analyzerDataChanged:
         description: 'true when the extracted analyzer data differs from what is committed'
@@ -44,6 +54,9 @@ on:
       buildId:
         description: 'The Steam build id of the dedicated server that was used'
         value: ${{ jobs.extract.outputs.buildId }}
+      gameCheckFailed:
+        description: 'true when the mod analyzer disagreed with the game, or the game check could not run'
+        value: ${{ jobs.extract.outputs.gameCheckFailed }}
 
 jobs:
   extract:
@@ -56,6 +69,7 @@ jobs:
     outputs:
       analyzerDataChanged: ${{ steps.compare.outputs.changed }}
       buildId: ${{ steps.download.outputs.buildId }}
+      gameCheckFailed: ${{ steps.gamecheck.outcome != 'success' }}
 
     env:
       SE_INSTALL_DIR: C:\se-dedicated
@@ -174,6 +188,8 @@ jobs:
               -modreplacements "$env:OUTPUT_DIR\modreplacements.dat" `
               -modreferences "$env:OUTPUT_DIR\modreferences.dat" `
               -terminal     "$env:OUTPUT_DIR\terminal.dat" `
+              -modcompilecases "Source\Mdk.ModAnalyzers.Tests\GameCheckCases" `
+              -modcompile   "${{ runner.temp }}\modcompile.xml" `
               -instance     "${{ runner.temp }}\se-instance" `
               -timeout      600
           $code = $LASTEXITCODE
@@ -240,17 +256,66 @@ jobs:
           files: ${{ env.OUTPUT_DIR }}/*.dat
           make_latest: false
 
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.x
+
+      - name: Build the mod analyzer from the extracted data
+        # Not part of the comparison below, so a broken build fails the run even where a disagreement only warns.
+        # Stale committed data is reported by the step that compares it, not by the game check.
+        shell: pwsh
+        run: |
+          foreach ($file in 'modwhitelist.dat', 'modprologue.dat', 'modreplacements.dat', 'modreferences.dat') {
+            Copy-Item (Join-Path $env:OUTPUT_DIR $file) "Source\Mdk.ModAnalyzers\$file" -Force
+          }
+          dotnet build Source\Mdk.ModAnalyzers.Tests\Mdk.ModAnalyzers.Tests.csproj -c Release -p:Platform=x64 -v:minimal -nologo
+          if ($LASTEXITCODE -ne 0) { throw "The mod analyzer tests did not build" }
+
+      - name: Compare the mod analyzer with the game
+        id: gamecheck
+        # A failure is acted on by the last step, so the artefacts, the release and the stale-data verdict come first.
+        continue-on-error: true
+        shell: pwsh
+        env:
+          MDK_GAME_CHECK_RESULTS: ${{ runner.temp }}\modcompile.xml
+        run: |
+          # The extractor compiled the test mods in GameCheckCases with the game's own compiler. The analyzer must
+          # report every line where the game failed and no error where it did not.
+          if (-not (Test-Path $env:MDK_GAME_CHECK_RESULTS)) {
+            "::error::The extractor did not write the game's compiler output, so the game check could not run. The extract step's log says why."
+            exit 1
+          }
+          dotnet test Source\Mdk.ModAnalyzers.Tests\Mdk.ModAnalyzers.Tests.csproj -c Release -p:Platform=x64 --no-build --filter "TestCategory=GameCheck" --logger "console;verbosity=normal"
+          if ($LASTEXITCODE -ne 0) { "::error::The mod analyzer disagrees with the game about the test mods in Source\Mdk.ModAnalyzers.Tests\GameCheckCases"; exit 1 }
+
+      - name: Upload the game's compiler output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: game-check
+          path: ${{ runner.temp }}/modcompile.xml
+          if-no-files-found: ignore
+
       - name: Fail if the analyzer data is stale
         # Last, so the artefact and the release are available to act on. Anything published against stale data
         # would embed the wrong whitelist in the analyzer packages, which is worth stopping a release over.
-        if: inputs.failIfAnalyzerDataChanged && steps.compare.outputs.changed == 'true'
+        if: ${{ !cancelled() && inputs.failIfAnalyzerDataChanged && steps.compare.outputs.changed == 'true' }}
         shell: pwsh
         run: |
           throw "The game has changed since the committed analyzer data was generated (dedicated server build ${{ steps.download.outputs.buildId }}). Download the game-data artefact from this run, commit the analyzer files, and release again."
 
+      - name: Fail if the game check failed
+        # A game-data refresh warns only, so it can still propose the new data and say so in its pull request.
+        # Everywhere else this fails the run, which for a release holds back every package, not only ModAnalyzers.
+        if: ${{ !cancelled() && steps.gamecheck.outcome == 'failure' }}
+        shell: pwsh
+        run: |
+          $message = "The game check failed. The 'Compare the mod analyzer with the game' step says why, and the game-check artefact holds the game's compiler output."
+          if ('${{ inputs.gameCheckWarnsOnly }}' -eq 'true') { "::warning::$message" } else { throw $message }
+
       - name: Upload the dedicated server log
-        # The server's own log is the only thing that explains a failed run.
-        if: failure()
+        # The server's own log is the only thing that explains a failed run, or a failed game check that only warns.
+        if: ${{ failure() || steps.gamecheck.outcome == 'failure' }}
         uses: actions/upload-artifact@v4
         with:
           name: dedicated-server-log

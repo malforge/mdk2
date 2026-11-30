@@ -206,6 +206,8 @@ partial class Program
                 "-modreplacements",
                 "-modreferences",
                 "-terminal",
+                "-modcompilecases",
+                "-modcompile",
                 "-sepath",
                 "-instance",
                 "-timeout"
@@ -252,13 +254,15 @@ partial class Program
             switches.TryGetValue("-modreplacements", out var modReplacements);
             switches.TryGetValue("-modreferences", out var modReferences);
             switches.TryGetValue("-terminal", out var terminal);
+            switches.TryGetValue("-modcompilecases", out var modCompileCases);
+            switches.TryGetValue("-modcompile", out var modCompile);
             switches.TryGetValue("-sepath", out var sepath);
             switches.TryGetValue("-instance", out var instance);
             switches.TryGetValue("-timeout", out var timeout);
 
             // Named arguments on purpose: every parameter here is optional, so a positional call silently shifts its
             // arguments along whenever a new one is added rather than failing to compile.
-            Main(modWhitelist: modWhitelist, pbWhitelist: pbWhitelist, pbPrologue: pbPrologue, modPrologue: modPrologue, modReplacements: modReplacements, modReferences: modReferences, terminal: terminal, sePath: sepath, instance: instance, timeout: timeout);
+            Main(modWhitelist: modWhitelist, pbWhitelist: pbWhitelist, pbPrologue: pbPrologue, modPrologue: modPrologue, modReplacements: modReplacements, modReferences: modReferences, terminal: terminal, modCompileCases: modCompileCases, modCompile: modCompile, sePath: sepath, instance: instance, timeout: timeout);
             return 0;
             //
             // if (string.Equals(verb, "help", StringComparison.OrdinalIgnoreCase))
@@ -289,6 +293,7 @@ partial class Program
         Console.WriteLine(@"Usage:");
         Console.WriteLine(@"mdkx [-modwhitelist file] [-pbwhitelist file] [-pbprologue file] [-modprologue file]");
         Console.WriteLine(@"     [-modreplacements file] [-modreferences file] [-terminal file]");
+        Console.WriteLine(@"     [-modcompilecases folder -modcompile file]");
         Console.WriteLine(@"     [-sepath dedicatedserver64] [-instance folder] [-timeout seconds]");
         Console.WriteLine();
         Console.WriteLine(@"Runs a headless Space Engineers dedicated server and writes out the data MDK ships");
@@ -300,5 +305,8 @@ partial class Program
         Console.WriteLine(@"-instance Where the server keeps its world and logs. Defaults to a temp folder,");
         Console.WriteLine(@"          and is wiped before every run.");
         Console.WriteLine(@"-timeout  How long to wait for the server, in seconds. Defaults to 600.");
+        Console.WriteLine(@"-modcompilecases  A folder of test mods, one per subfolder, which the server");
+        Console.WriteLine(@"          compiles the way it compiles a mod. What the compiler says is written");
+        Console.WriteLine(@"          to the -modcompile file. Runs only when both are given.");
     }
 }
