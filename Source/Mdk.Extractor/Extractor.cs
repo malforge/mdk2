@@ -24,18 +24,30 @@ public class Extractor
     public const string ModWhitelistVariable = "MDK_EXTRACT_MOD_WHITELIST";
     public const string PbWhitelistVariable = "MDK_EXTRACT_PB_WHITELIST";
     public const string PbPrologueVariable = "MDK_EXTRACT_PB_PROLOGUE";
+    public const string ModPrologueVariable = "MDK_EXTRACT_MOD_PROLOGUE";
+    public const string ModReplacementsVariable = "MDK_EXTRACT_MOD_REPLACEMENTS";
+    public const string ModReferencesVariable = "MDK_EXTRACT_MOD_REFERENCES";
     public const string TerminalVariable = "MDK_EXTRACT_TERMINAL";
+    public const string ModCompileCasesVariable = "MDK_EXTRACT_MOD_COMPILE_CASES";
+    public const string ModCompileVariable = "MDK_EXTRACT_MOD_COMPILE";
+    public const string DeadlineVariable = "MDK_EXTRACT_DEADLINE";
 
     const string PremadeWorld = "Empty World";
     const string ServerPort = "27019";
     const string SteamPort = "26019";
 
-    public Extractor(string modWhitelist, string pbWhitelist, string pbPrologue, string terminal, string seBinPath, string instancePath, TimeSpan timeout)
+    public Extractor(string modWhitelist, string pbWhitelist, string pbPrologue, string modPrologue, string modReplacements, string modReferences, string terminal,
+        string modCompileCases, string modCompile, string seBinPath, string instancePath, TimeSpan timeout)
     {
         ModWhitelist = modWhitelist;
         PbWhitelist = pbWhitelist;
         PbPrologue = pbPrologue;
+        ModPrologue = modPrologue;
+        ModReplacements = modReplacements;
+        ModReferences = modReferences;
         Terminal = terminal;
+        ModCompileCases = modCompileCases;
+        ModCompile = modCompile;
         SeBinPath = seBinPath;
         InstancePath = instancePath;
         Timeout = timeout;
@@ -44,7 +56,21 @@ public class Extractor
     public string ModWhitelist { get; }
     public string PbWhitelist { get; }
     public string PbPrologue { get; }
+    public string ModPrologue { get; }
+    public string ModReplacements { get; }
+    public string ModReferences { get; }
     public string Terminal { get; }
+
+    /// <summary>
+    ///     The folder of test mods to compile the way the game does, one mod per subfolder, or null for none.
+    /// </summary>
+    public string ModCompileCases { get; }
+
+    /// <summary>
+    ///     The file the game's compiler output for <see cref="ModCompileCases" /> goes to, or null for none.
+    /// </summary>
+    public string ModCompile { get; }
+
     public string SeBinPath { get; }
     public string InstancePath { get; }
     public TimeSpan Timeout { get; }
@@ -60,6 +86,8 @@ public class Extractor
             throw new TerminalException($"Cannot find the premade world the extractor starts from: \"{premade}\"");
 
         PrepareInstance();
+        ClearStaging();
+        DeleteModCompile();
         WriteConfiguration(premade);
 
         Console.WriteLine($@"Starting the dedicated server from {SeBinPath}");
@@ -71,6 +99,68 @@ public class Extractor
             Console.WriteLine($@"The dedicated server exited with code {exitCode}");
 
         VerifyOutput();
+        PublishOutput();
+    }
+
+    string[] OutputFiles => new[] { ModWhitelist, PbWhitelist, PbPrologue, ModPrologue, ModReplacements, ModReferences, Terminal, ModCompile };
+
+    // The server writes into the instance folder, and the files are copied to their outputs only once all of them
+    // exist, so a failed server run leaves the existing outputs as they were.
+    string StagingPath => Path.Combine(InstancePath, "Output");
+
+    string Staged(string output)
+    {
+        if (string.IsNullOrEmpty(output))
+            return "";
+        return Path.Combine(StagingPath, Array.IndexOf(OutputFiles, output) + "-" + Path.GetFileName(output));
+    }
+
+    void ClearStaging()
+    {
+        // A staged file left from an earlier run would pass for this run's output, so the run stops if one stays.
+        try
+        {
+            if (Directory.Exists(StagingPath))
+                Directory.Delete(StagingPath, true);
+            Directory.CreateDirectory(StagingPath);
+        }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+        {
+            throw new TerminalException($"Cannot clear the staging folder \"{StagingPath}\": {e.Message}");
+        }
+    }
+
+    void DeleteModCompile()
+    {
+        // The game check reads this file, so one from an earlier run must not survive a run that fails or writes none.
+        if (string.IsNullOrEmpty(ModCompile) || !File.Exists(ModCompile))
+            return;
+        try
+        {
+            File.Delete(ModCompile);
+        }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+        {
+            throw new TerminalException($"Cannot delete the earlier mod compile check \"{ModCompile}\": {e.Message}");
+        }
+    }
+
+    void PublishOutput()
+    {
+        foreach (var file in OutputFiles)
+        {
+            if (string.IsNullOrEmpty(file))
+                continue;
+
+            // The compile check does not hold back the data. Run deleted any older result, so none passes for this run's.
+            if (file == ModCompile && !File.Exists(Staged(file)))
+            {
+                Console.WriteLine($@"The dedicated server did not write the mod compile check {file}");
+                continue;
+            }
+
+            File.Copy(Staged(file), file, true);
+        }
     }
 
     void PrepareInstance()
@@ -157,10 +247,17 @@ public class Extractor
             RedirectStandardError = true
         };
 
-        startInfo.EnvironmentVariables[ModWhitelistVariable] = ModWhitelist ?? "";
-        startInfo.EnvironmentVariables[PbWhitelistVariable] = PbWhitelist ?? "";
-        startInfo.EnvironmentVariables[PbPrologueVariable] = PbPrologue ?? "";
-        startInfo.EnvironmentVariables[TerminalVariable] = Terminal ?? "";
+        startInfo.EnvironmentVariables[ModWhitelistVariable] = Staged(ModWhitelist);
+        startInfo.EnvironmentVariables[PbWhitelistVariable] = Staged(PbWhitelist);
+        startInfo.EnvironmentVariables[PbPrologueVariable] = Staged(PbPrologue);
+        startInfo.EnvironmentVariables[ModPrologueVariable] = Staged(ModPrologue);
+        startInfo.EnvironmentVariables[ModReplacementsVariable] = Staged(ModReplacements);
+        startInfo.EnvironmentVariables[ModReferencesVariable] = Staged(ModReferences);
+        startInfo.EnvironmentVariables[TerminalVariable] = Staged(Terminal);
+        startInfo.EnvironmentVariables[ModCompileCasesVariable] = ModCompileCases ?? "";
+        startInfo.EnvironmentVariables[ModCompileVariable] = Staged(ModCompile);
+        // When the server is killed below, as UTC ticks, so the plugin can stop optional work in time to exit by itself.
+        startInfo.EnvironmentVariables[DeadlineVariable] = (DateTime.UtcNow + Timeout).Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
         using (var process = Process.Start(startInfo))
         {
@@ -199,11 +296,11 @@ public class Extractor
     void VerifyOutput()
     {
         var missing = new System.Collections.Generic.List<string>();
-        foreach (var file in new[] { ModWhitelist, PbWhitelist, PbPrologue, Terminal })
+        foreach (var file in OutputFiles)
         {
-            if (string.IsNullOrEmpty(file))
+            if (string.IsNullOrEmpty(file) || file == ModCompile)
                 continue;
-            if (!File.Exists(file))
+            if (!File.Exists(Staged(file)))
                 missing.Add(file);
         }
 

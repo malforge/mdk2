@@ -34,7 +34,8 @@ Set `<MdkBuildConfiguration>Release</MdkBuildConfiguration>` in a project to onl
 
 Run at compile time in the IDE/build, **independent of the CLI tool**.
 - `PbAnalyzers` validates against `pbwhitelist.dat`; `ModAnalyzers` against `modwhitelist.dat` (both embedded resources)
-- `PbAnalyzers` also embeds `pbprologue.dat`, the using directives the programmable block puts in front of a script. All `.dat` files are produced by `Mdk.Extractor`, which runs a headless Space Engineers *dedicated server* (not the game) with itself loaded as a server plugin
+- `PbAnalyzers` also embeds `pbprologue.dat`, the using directives the programmable block puts in front of a script. `ModAnalyzers` also embeds `modprologue.dat`, `modreplacements.dat` and `modreferences.dat`: the using directives the game puts in front of every mod file, the text it replaces in it, and the assemblies it compiles mods against (MDK07-10). All `.dat` files are produced by `Mdk.Extractor`, which runs a headless Space Engineers *dedicated server* (not the game) with itself loaded as a server plugin
+- The extract-game-data workflow also has the extractor compile the test mods in `Source/Mdk.ModAnalyzers.Tests/GameCheckCases` with the game's own compiler (`-modcompilecases`/`-modcompile`), then runs `GameCheckTests`, which fails if MDK07-10 report nothing (not even a warning) on a line where the game fails, or report an error where it compiles. Each case's header says `// Game: compiles` or `// Game: fails`. Elsewhere those tests are skipped
 - Read INI files via `AdditionalFiles` (auto-included by packager props)
 - Consume `Mdk-IgnorePaths` and `ProjectDir` MSBuild properties
 - Ignore patterns implemented via `Microsoft.Extensions.FileSystemGlobbing`

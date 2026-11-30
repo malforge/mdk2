@@ -25,7 +25,10 @@ static class PbAnalyzerRunner
     public static AnalysisResult Run(string source, string? ini = null, string fileName = "Program.cs")
         => Run([new SourceFile(fileName, source)], ini);
 
-    public static AnalysisResult Run(IReadOnlyList<SourceFile> sources, string? ini = null)
+    /// <param name="sources">The script's files, named relative to <see cref="ProjectDir" />.</param>
+    /// <param name="ini">The text of the project's mdk.ini, or null for none.</param>
+    /// <param name="analyzer">The analyzer instance to run, or null for a new one.</param>
+    public static AnalysisResult Run(IReadOnlyList<SourceFile> sources, string? ini = null, ScriptAnalyzer? analyzer = null)
     {
         var trees = sources
             .Select(s => CSharpSyntaxTree.ParseText(
@@ -44,11 +47,9 @@ static class PbAnalyzerRunner
         if (ini != null)
             additionalFiles = [new TestAdditionalText(Path.Combine(ProjectDir, "mdk.ini"), ini)];
 
-        var options = new AnalyzerOptions(additionalFiles, new TestAnalyzerConfigOptionsProvider(ProjectDir));
+        var options = new AnalyzerOptions(additionalFiles, new TestAnalyzerConfigOptionsProvider(ProjectDir, trees.Where((_, index) => !sources[index].IsGenerated).ToImmutableHashSet()));
 
-        // A fresh analyzer instance per run: the analyzer keeps per-compilation state in instance fields, so sharing one
-        // between runs would let settings from one test leak into the next.
-        var withAnalyzers = compilation.WithAnalyzers([new ScriptAnalyzer()], options);
+        var withAnalyzers = compilation.WithAnalyzers([analyzer ?? new ScriptAnalyzer()], options);
         var analyzerDiagnostics = withAnalyzers.GetAnalyzerDiagnosticsAsync().GetAwaiter().GetResult();
 
         var crash = analyzerDiagnostics.FirstOrDefault(d => d.Id == "AD0001");
@@ -64,7 +65,7 @@ static class PbAnalyzerRunner
         public override SourceText GetText(CancellationToken cancellationToken = default) => SourceText.From(content);
     }
 
-    sealed class TestAnalyzerConfigOptionsProvider(string projectDir) : AnalyzerConfigOptionsProvider
+    sealed class TestAnalyzerConfigOptionsProvider(string projectDir, ImmutableHashSet<SyntaxTree> projectFiles) : AnalyzerConfigOptionsProvider
     {
         public override AnalyzerConfigOptions GlobalOptions { get; } = new TestAnalyzerConfigOptions(
             new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -72,7 +73,8 @@ static class PbAnalyzerRunner
                 ["build_property.projectdir"] = projectDir
             });
 
-        public override AnalyzerConfigOptions GetOptions(SyntaxTree tree) => TestAnalyzerConfigOptions.Empty;
+        // The project's own files carry the metadata build/Mal.MDK2.PbAnalyzers.props sets on every Compile item.
+        public override AnalyzerConfigOptions GetOptions(SyntaxTree tree) => projectFiles.Contains(tree) ? TestAnalyzerConfigOptions.ProjectFile : TestAnalyzerConfigOptions.Empty;
         public override AnalyzerConfigOptions GetOptions(AdditionalText textFile) => TestAnalyzerConfigOptions.Empty;
     }
 
@@ -80,13 +82,22 @@ static class PbAnalyzerRunner
     {
         public static readonly AnalyzerConfigOptions Empty = new TestAnalyzerConfigOptions(new Dictionary<string, string>());
 
+        // The metadata build/Mal.MDK2.PbAnalyzers.props sets on every Compile item.
+        public static readonly AnalyzerConfigOptions ProjectFile = new TestAnalyzerConfigOptions(new Dictionary<string, string> { ["build_metadata.compile.mdkprojectfile"] = "true" });
+
         public override IEnumerable<string> Keys => values.Keys;
 
         public override bool TryGetValue(string key, out string value) => values.TryGetValue(key, out value!);
     }
 }
 
-record SourceFile(string Name, string Content);
+/// <summary>
+///     One source file of a test script.
+/// </summary>
+/// <param name="Name">The file's path relative to the project directory.</param>
+/// <param name="Content">The file's text.</param>
+/// <param name="IsGenerated">True for a source generator's output, which has no Compile item and so no MdkProjectFile metadata.</param>
+record SourceFile(string Name, string Content, bool IsGenerated = false);
 
 /// <summary>
 ///     The analyzer's own diagnostics, plus the compiler's, so that tests can prove a scenario actually compiled rather

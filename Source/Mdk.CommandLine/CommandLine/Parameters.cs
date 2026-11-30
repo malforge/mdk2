@@ -190,7 +190,7 @@ public class Parameters : TracksPropertyChanges, IParameters
                     {
                         if (!queue.TryDequeue(out var ignore))
                             throw new CommandLineException(-1, "No ignore specified.");
-                        var ignores = ignore.Split(';');
+                        var ignores = ignore.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
                         PackVerb.Ignores.AddRange(ignores);
                         continue;
                     }
@@ -198,7 +198,7 @@ public class Parameters : TracksPropertyChanges, IParameters
                     {
                         if (!queue.TryDequeue(out var ignore))
                             throw new CommandLineException(-1, "No donotclean specified.");
-                        var ignores = ignore.Split(';');
+                        var ignores = ignore.Split(';', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
                         PackVerb.DoNotClean.AddRange(ignores);
                         continue;
                     }
@@ -286,13 +286,13 @@ public class Parameters : TracksPropertyChanges, IParameters
         }
         if (section.HasKey("ignores"))
         {
-            var ignores = section["ignores"].ToString()?.Split(',');
+            var ignores = section["ignores"].ToString()?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
             if (ignores is { Length: > 0 })
                 PackVerb.Ignores.AddRange(ignores);
         }
         if (section.HasKey("donotclean"))
         {
-            var ignores = section["donotclean"].ToString()?.Split(',');
+            var ignores = section["donotclean"].ToString()?.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
             if (ignores is { Length: > 0 })
                 PackVerb.DoNotClean.AddRange(ignores);
         }

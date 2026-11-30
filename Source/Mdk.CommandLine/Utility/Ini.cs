@@ -19,7 +19,7 @@ public class Ini
     /// </summary>
     /// <param name="trailingTrivia"></param>
     public Ini(string? trailingTrivia = null)
-        : this(ImmutableDictionary<string, Section>.Empty, trailingTrivia) { }
+        : this(ImmutableDictionary<string, Section>.Empty.WithComparers(StringComparer.OrdinalIgnoreCase), trailingTrivia) { }
     
     /// <summary>
     /// Initializes a new instance of the <see cref="Ini"/> class.
@@ -54,7 +54,7 @@ public class Ini
         get
         {
             if (!_sections.TryGetValue(section, out var value))
-                return new Section(section, ImmutableDictionary<string, Key>.Empty);
+                return new Section(section, ImmutableDictionary<string, Key>.Empty.WithComparers(StringComparer.OrdinalIgnoreCase));
             return value;
         }
     }
@@ -102,7 +102,7 @@ public class Ini
     {
         if (string.IsNullOrWhiteSpace(ini))
         {
-            result = new Ini(ImmutableDictionary<string, Section>.Empty);
+            result = new Ini(ImmutableDictionary<string, Section>.Empty.WithComparers(StringComparer.OrdinalIgnoreCase));
             return false;
         }
         
@@ -213,7 +213,7 @@ public class Ini
         if (_sections.ContainsKey(name))
             return this;
 
-        return new Ini(_sections.SetItem(name, new Section(name, ImmutableDictionary<string, Key>.Empty)));
+        return new Ini(_sections.SetItem(name, new Section(name, ImmutableDictionary<string, Key>.Empty.WithComparers(StringComparer.OrdinalIgnoreCase))));
     }
 
     /// <summary>
@@ -405,7 +405,7 @@ public class Ini
         /// <param name="name"></param>
         /// <param name="leadingComment"></param>
         public Section(string name, string? leadingComment = null)
-            : this(name, ImmutableDictionary<string, Key>.Empty, leadingComment) { }
+            : this(name, ImmutableDictionary<string, Key>.Empty.WithComparers(StringComparer.OrdinalIgnoreCase), leadingComment) { }
 
         /// <summary>
         /// Initializes a new instance of the <see cref="Section"/> class.

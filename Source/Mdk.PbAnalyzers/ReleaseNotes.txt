@@ -1,3 +1,9 @@
+v.2.2.1
+    - Fixed: ignores and namespaces lines in mdk.ini written with spaces around the = were not read.
+    - Fixed: when mdk.ini has more than one ignores line, the last one now counts, as it does when the script is packed.
+    - Fixed: with several script projects open in the IDE, one project's settings could be used for another project's files.
+    - Fixed: files made by a source generator were not checked when the obj folder is ignored, although they are packed into the script.
+
 v.2.2.0
     - Using directives your script relies on but that do not survive packing are now a warning. That covers importing a namespace the programmable block does not provide, using aliases, and static imports. Mixing up the mod API namespaces with the ingame ones is the usual cause, so where an ingame version of the namespace exists, the warning points at it. Imports your code does not actually need are left alone, since dropping those breaks nothing.
     - Referring to one of your own namespaces by name, such as MyHelpers.Utils, is now an error. Namespaces are removed when your script is packed, so the game would reject the packed script.
